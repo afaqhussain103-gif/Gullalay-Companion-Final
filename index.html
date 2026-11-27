@@ -44,10 +44,10 @@
      single centred column rather than stretching 800px wide — the gradient
      behind it still fills the whole window. */
   --app-w:480px;
-  /* How far the nav pill floats above the bottom edge. The scrolling area
-     ends on exactly this line too, so the two can never drift apart and
-     the strip below the pill stays pure background on every screen. */
-  --nav-gap:7px;
+  /* Height of the nav's icon row, EXCLUDING the home-indicator inset.
+     The bar's real height is this plus --safe-b, and everything anchored
+     above the bar is expressed from it, so one change moves the lot. */
+  --nav-h:62px;
   /* Gutter for position:fixed children, which ignore the column's own
      max-width. On a phone the 20px wins; on a wide screen the centring
      term does. */
@@ -94,17 +94,13 @@ button{cursor:pointer;-webkit-appearance:none;color:inherit}
 .grain{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.38;
   mix-blend-mode:overlay}
 
-/* The scrolling area stops level with the BOTTOM of the nav pill, not its
-   top. Content still slides underneath the glass — that is the look — but
-   it can never reach the strip below the pill, so nothing is ever caught
-   half-clipped against the screen edge. Keyed off --safe-b, so it lands
-   correctly on any device without a per-screen rule. */
+/* Runs the full height of the screen. The nav bar now owns the bottom
+   edge itself, so there is no strip underneath to reserve space for. */
 .screen{position:relative;z-index:2;height:100%;display:flex;flex-direction:column;
-  max-width:var(--app-w);margin:0 auto;width:100%;
-  padding-bottom:calc(var(--safe-b) + var(--nav-gap))}
+  max-width:var(--app-w);margin:0 auto;width:100%}
 .scroll{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;
   overscroll-behavior-y:contain;padding:0 20px}
-.pad-nav{height:84px}
+.pad-nav{height:calc(var(--nav-h) + var(--safe-b) + 22px)}
 
 /* ── Type ────────────────────────────────────────────────────── */
 .kicker{font-size:10.5px;font-weight:600;letter-spacing:2.2px;text-transform:uppercase}
@@ -171,14 +167,26 @@ button{cursor:pointer;-webkit-appearance:none;color:inherit}
 .strip .today-mark{position:absolute;left:50%;transform:translateX(-50%);
   bottom:-9px;width:4px;height:4px;border-radius:50%;background:var(--ink)}
 
-/* ── Floating nav ────────────────────────────────────────────── */
+/* ── Bottom nav ──────────────────────────────────────────────────
+   Anchored to the very bottom and running right off the screen edge,
+   the way a native tab bar does. Nothing is left under it, so there is
+   no empty strip of background below the app.
+   The home indicator is handled by PADDING, not by floating the bar up:
+   the icon row sits above it while the bar's material still covers the
+   whole area. That is why it adapts to any device on its own — a phone
+   with no indicator simply has --safe-b of 0 and the bar gets shorter. */
 .nav{
-  position:fixed;bottom:calc(var(--safe-b) + var(--nav-gap));left:var(--edge);right:var(--edge);height:62px;
-  border-radius:24px;display:flex;align-items:center;justify-content:space-around;
+  position:fixed;bottom:0;
+  left:max(0px,calc(50% - var(--app-w) / 2));
+  right:max(0px,calc(50% - var(--app-w) / 2));
+  height:calc(var(--nav-h) + var(--safe-b));
+  padding-bottom:var(--safe-b);
+  border-radius:26px 26px 0 0;
+  display:flex;align-items:center;justify-content:space-around;
   z-index:40;background:var(--nav);color:var(--nav-ink);
   -webkit-backdrop-filter:blur(26px) saturate(180%);
   backdrop-filter:blur(26px) saturate(180%);
-  box-shadow:0 8px 30px rgba(0,0,0,.18);
+  box-shadow:0 -6px 28px rgba(0,0,0,.14);
 }
 .nav button{display:flex;flex-direction:column;align-items:center;gap:3px;flex:1;
   transition:transform .13s var(--sp)}
@@ -205,7 +213,7 @@ button{cursor:pointer;-webkit-appearance:none;color:inherit}
 .sheet-body{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 
 .toast{
-  position:fixed;left:50%;bottom:calc(var(--safe-b) + var(--nav-gap) + 78px);z-index:80;
+  position:fixed;left:50%;bottom:calc(var(--safe-b) + var(--nav-h) + 20px);z-index:80;
   transform:translateX(-50%);max-width:calc(100% - 44px);
   background:rgba(28,20,25,.93);color:#fff;padding:12px 19px;border-radius:999px;
   font-size:14px;font-weight:500;text-align:center;
@@ -1366,7 +1374,7 @@ function Chat({ msgs, setMsgs, apiKey, pred, cycleDay, mLogs, toast }){
         <div ref=${end}></div>
         <div style="height:calc(150px + var(--safe-b))"></div>
       </div>
-      <div style="position:fixed;left:var(--edge);right:var(--edge);bottom:calc(var(--safe-b) + var(--nav-gap) + 74px);
+      <div style="position:fixed;left:var(--edge);right:var(--edge);bottom:calc(var(--safe-b) + var(--nav-h) + 12px);
            display:flex;gap:9px;z-index:30">
         <input value=${input} placeholder="Message Wyar"
           onInput=${e=>setInput(e.target.value)} onKeyDown=${e=>e.key==='Enter'&&send()}
@@ -1433,7 +1441,7 @@ function Notes({ toast }){
 
       <button class="pill pill-solid" aria-label="New note"
         onClick=${()=>setEdit({title:'',body:'',color:'default'})}
-        style="position:fixed;right:max(22px,calc(50% - var(--app-w) / 2 + 22px));bottom:calc(var(--safe-b) + var(--nav-gap) + 76px);width:54px;
+        style="position:fixed;right:max(22px,calc(50% - var(--app-w) / 2 + 22px));bottom:calc(var(--safe-b) + var(--nav-h) + 16px);width:54px;
                height:54px;border-radius:50%;padding:15px;z-index:35;
                box-shadow:0 8px 24px rgba(0,0,0,.25)"><${Icon} n="plus" w=${2.4}/></button>
 
@@ -1538,7 +1546,7 @@ function Vault({ toast }){
       <div class="pad-nav"></div>
       <input ref=${file} type="file" accept="image/*" onChange=${add} style="display:none"/>
       <button class="pill pill-solid" aria-label="Add photo" onClick=${()=>file.current.click()}
-        style="position:fixed;right:max(22px,calc(50% - var(--app-w) / 2 + 22px));bottom:calc(var(--safe-b) + var(--nav-gap) + 76px);width:54px;height:54px;
+        style="position:fixed;right:max(22px,calc(50% - var(--app-w) / 2 + 22px));bottom:calc(var(--safe-b) + var(--nav-h) + 16px);width:54px;height:54px;
                border-radius:50%;padding:15px;z-index:35;box-shadow:0 8px 24px rgba(0,0,0,.25)">
         <${Icon} n="plus" w=${2.4}/></button>
       ${view && html`
