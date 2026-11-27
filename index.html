@@ -241,6 +241,31 @@ button{cursor:pointer;-webkit-appearance:none;color:inherit}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
+
+/* ── Cow hello ───────────────────────────────────────────────── */
+.cow-pop{animation:cowIn .52s var(--sp) both}
+@keyframes cowIn{
+  from{opacity:0;transform:scale(.86) translateY(18px)}
+  to{opacity:1;transform:scale(1) translateY(0)}
+}
+.cow-moo{animation:cowShake .5s ease both}
+@keyframes cowShake{
+  0%,100%{transform:rotate(0) scale(1)}
+  25%{transform:rotate(-4deg) scale(1.05)}
+  60%{transform:rotate(4deg) scale(1.05)}
+}
+.moo-bubble{
+  position:absolute;right:-6px;top:4px;
+  background:var(--ink);color:var(--g1);
+  font-size:13px;font-weight:600;padding:7px 13px;border-radius:14px;
+  animation:mooPop .9s ease both;white-space:nowrap;
+}
+@keyframes mooPop{
+  0%{opacity:0;transform:scale(.6) translateY(8px)}
+  22%{opacity:1;transform:scale(1) translateY(0)}
+  75%{opacity:1}
+  100%{opacity:0;transform:translateY(-10px)}
+}
 </style>
 </head>
 <body>
@@ -487,7 +512,7 @@ function useLS(key, def){
 const BACKUP_KEYS = ["gc_pLogs","gc_mLogs","gc_sLogs","gc_notes","gc_weight","gc_chat",
   "gc_keeper_notes","gc_vault_hash","gc_vault_photos","gc_geminiKey","gc_setup",
   "gc_theme","gc_appearance","gc_accent","gc_name","gc_reminders","gc_unit",
-  "gc_backfill_done"];
+  "gc_backfill_done","gc_cow_seen"];
 
 /* One-time safety net: snapshot everything before this version's first
    run, so a bad migration is always recoverable from her own device. */
@@ -927,6 +952,115 @@ function DatedNote({ note }){
 
       <div class="serif" style="font-size:17px;font-style:italic;text-align:right;
            margin-top:14px;color:var(--ink)">${note.sign}</div>
+    </div>`;
+}
+
+/* ═══ Cow — a one-time hello ══════════════════════════════════
+   Shows once ever, on open, then marks itself seen and never
+   interrupts her again. Tap the cow and it moos.              */
+const Cow = ({ size=150 }) => html`
+  <svg width=${size} height=${size} viewBox="0 0 120 120" aria-hidden="true"
+       style="display:block">
+    <defs>
+      <radialGradient id="cowhide" cx=".4" cy=".32" r=".8">
+        <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EDE7E4"/>
+      </radialGradient>
+      <linearGradient id="cowsnout" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#F7C8CE"/><stop offset="1" stop-color="#E8A2AC"/>
+      </linearGradient>
+    </defs>
+
+    ${/* ears, tucked behind the head */''}
+    <ellipse cx="18" cy="48" rx="13" ry="9" transform="rotate(-24 18 48)" fill="#E3DBD7"/>
+    <ellipse cx="102" cy="48" rx="13" ry="9" transform="rotate(24 102 48)" fill="#E3DBD7"/>
+    <ellipse cx="19" cy="48" rx="7" ry="4.5" transform="rotate(-24 19 48)" fill="#F0BFC6"/>
+    <ellipse cx="101" cy="48" rx="7" ry="4.5" transform="rotate(24 101 48)" fill="#F0BFC6"/>
+
+    ${/* little horns */''}
+    <path d="M34 24q-5-9 2-13 5 3 4 11z" fill="#D9C9AE"/>
+    <path d="M86 24q5-9-2-13-5 3-4 11z" fill="#D9C9AE"/>
+
+    ${/* head */''}
+    <ellipse cx="60" cy="56" rx="42" ry="38" fill="url(#cowhide)"/>
+
+    ${/* black patches - irregular on purpose, a symmetrical cow looks wrong */''}
+    <path d="M26 36q13-11 24-4 7 5 1 13-9 11-20 5-8-5-5-14z" fill="#2B2724"/>
+    <path d="M88 32q8 4 6 14-2 9-11 8-9-1-9-10 0-10 14-12z" fill="#2B2724"/>
+    <path d="M30 74q9-5 14 2 4 6-3 10-8 4-13-3-3-5 2-9z" fill="#2B2724"/>
+
+    ${/* eyes */''}
+    <ellipse cx="44" cy="52" rx="5.4" ry="6.2" fill="#241F1C"/>
+    <ellipse cx="76" cy="52" rx="5.4" ry="6.2" fill="#241F1C"/>
+    <circle cx="46" cy="50" r="1.9" fill="#fff"/>
+    <circle cx="78" cy="50" r="1.9" fill="#fff"/>
+
+    ${/* snout */''}
+    <ellipse cx="60" cy="80" rx="25" ry="17" fill="url(#cowsnout)"/>
+    <ellipse cx="51" cy="77" rx="3.6" ry="4.6" fill="#C9818C"/>
+    <ellipse cx="69" cy="77" rx="3.6" ry="4.6" fill="#C9818C"/>
+    <path d="M50 88q10 6 20 0" stroke="#C9818C" stroke-width="2.6"
+      stroke-linecap="round" fill="none"/>
+  </svg>`;
+
+/* A moo, synthesised — no audio file to ship or cache. */
+function moo(){
+  try{
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    const wobble = ctx.createOscillator(), wobbleGain = ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(220, ctx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(130, ctx.currentTime + 0.55);
+    o.frequency.exponentialRampToValueAtTime(98,  ctx.currentTime + 0.95);
+    /* a little vibrato, so it reads as an animal rather than a synth */
+    wobble.frequency.value = 11; wobbleGain.gain.value = 7;
+    wobble.connect(wobbleGain); wobbleGain.connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.22, ctx.currentTime + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.0);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 900;
+    o.connect(lp); lp.connect(g); g.connect(ctx.destination);
+    o.start(); wobble.start();
+    o.stop(ctx.currentTime + 1.05); wobble.stop(ctx.currentTime + 1.05);
+    setTimeout(()=>{ try{ ctx.close(); }catch{} }, 1400);
+  }catch{}
+}
+
+function CowHello({ open, onClose }){
+  const [mooing,setMooing] = useState(false);
+  if (!open) return null;
+  const tap = () => {
+    moo(); setMooing(true);
+    setTimeout(()=>setMooing(false), 1000);
+  };
+  return html`
+    <div class="scrim" style="z-index:70;display:flex;align-items:center;
+         justify-content:center;padding:24px" onClick=${onClose}>
+      <div class="card cow-pop" onClick=${e=>e.stopPropagation()}
+           style="max-width:330px;width:100%;text-align:center;padding:26px 22px 22px">
+
+        <div style="position:relative;display:flex;justify-content:center">
+          <button onClick=${tap} aria-label="Make the cow moo"
+            style="background:none;padding:0;transition:transform .16s var(--sp)"
+            class=${mooing?'cow-moo':''}>
+            <${Cow} size=${150}/>
+          </button>
+          ${mooing && html`
+            <div class="moo-bubble">Mooooo</div>`}
+        </div>
+
+        <div class="serif" style="font-size:25px;line-height:1.3;margin-top:14px">
+          I love you,<br/>Ghate Mekhe</div>
+
+        <div style="font-size:12.5px;color:var(--ink-3);margin-top:9px">
+          tap her, she moos</div>
+
+        <button class="pill pill-solid" style="width:100%;margin-top:18px"
+          onClick=${onClose}>Close</button>
+      </div>
     </div>`;
 }
 
@@ -1698,6 +1832,15 @@ function App(){
   const [sheet,setSheet] = useState(false);
   const [wSheet,setWSheet] = useState(false);
   const [rSheet,setRSheet] = useState(false);
+  /* One-time hello. Gated on a flag so it greets her once and then
+     never interrupts the app again. */
+  const [cow,setCow] = useState(()=>{
+    try { return localStorage.getItem('gc_cow_seen') !== '1'; } catch { return false; }
+  });
+  const closeCow = useCallback(()=>{
+    setCow(false);
+    try { localStorage.setItem('gc_cow_seen','1'); } catch {}
+  },[]);
   const [toastNode,toast] = useToast();
   const [night,setNight] = useState(isNight());
   const [tick,setTick] = useState(0);
@@ -1798,6 +1941,8 @@ function App(){
         pLogs=${pLogs} setPLogs=${setPLogs} toast=${toast}/>
       <${WeightSheet} open=${wSheet} onClose=${()=>setWSheet(false)} date=${sel}
         weights=${weights} setWeights=${setWeights} unit=${unit} toast=${toast}/>
+
+      <${CowHello} open=${cow} onClose=${closeCow}/>
 
       ${toastNode}
 
