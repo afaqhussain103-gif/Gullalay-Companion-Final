@@ -59,7 +59,12 @@ body{
   font-family:var(--ui);
   font-size:16px;
   color:var(--ink);
-  background:var(--g2);
+  /* Must match the END of the .stage gradient, not its middle. This is the
+     canvas behind a fixed background, so it is what shows during iOS
+     rubber-band overscroll and around the home indicator. Painting --g2
+     here put a peach band against the gradient's pink-lilac bottom edge —
+     invisible on desktop, where .stage covers the viewport exactly. */
+  background:var(--g3);
   -webkit-font-smoothing:antialiased;
   -webkit-text-size-adjust:100%;
   -webkit-tap-highlight-color:transparent;
