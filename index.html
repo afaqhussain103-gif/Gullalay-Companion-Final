@@ -92,9 +92,21 @@ button{cursor:pointer;-webkit-appearance:none;color:inherit}
 
 .screen{position:relative;z-index:2;height:100%;display:flex;flex-direction:column;
   max-width:var(--app-w);margin:0 auto;width:100%}
-.scroll{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;
-  overscroll-behavior-y:contain;padding:0 20px}
-.pad-nav{height:calc(96px + var(--safe-b))}
+/* overscroll-behavior must be `none`, not `contain`. `contain` only stops
+   scroll CHAINING to the parent — the element keeps its own rubber-band.
+   This box runs full height underneath the floating nav, so that bounce
+   dragged content into the strip below the pill, where the screen edge
+   clipped it mid-sentence and the nav looked like it was floating in the
+   middle of the page.
+   -webkit-overflow-scrolling:touch is deliberately absent: a no-op since
+   iOS 13, and historically a cause of position:fixed drifting during
+   momentum scroll. */
+.scroll{flex:1;overflow-y:auto;overflow-x:hidden;
+  overscroll-behavior:none;padding:0 20px}
+/* Clears the floating nav (62px tall, sitting --safe-b + 14px up) and
+   leaves real breathing room above it, so the last card never ends flush
+   against the pill. */
+.pad-nav{height:calc(112px + var(--safe-b))}
 
 /* ── Type ────────────────────────────────────────────────────── */
 .kicker{font-size:10.5px;font-weight:600;letter-spacing:2.2px;text-transform:uppercase}
@@ -192,7 +204,7 @@ button{cursor:pointer;-webkit-appearance:none;color:inherit}
 }
 .grabber{width:38px;height:5px;border-radius:3px;background:var(--ink-3);
   margin:0 auto 14px;flex:none;opacity:.5}
-.sheet-body{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.sheet-body{overflow-y:auto;overscroll-behavior:none}
 
 .toast{
   position:fixed;left:50%;bottom:calc(var(--safe-b) + 92px);z-index:80;
