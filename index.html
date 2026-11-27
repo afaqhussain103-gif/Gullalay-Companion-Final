@@ -188,8 +188,23 @@ button{cursor:pointer;-webkit-appearance:none;color:inherit}
   backdrop-filter:blur(26px) saturate(180%);
   box-shadow:0 -6px 28px rgba(0,0,0,.14);
 }
+/* Belt and braces for iOS. By spec `bottom:0` sits flush against the
+   viewport edge, but in a standalone PWA it can land short — leaving a
+   strip of page background under the bar. Rather than depend on which
+   box iOS decides to measure against, carry the bar's own colour past
+   its bottom edge. If the bar is already flush this is clipped away by
+   the overflow:hidden on body and nobody ever sees it; if there is a
+   gap, it is filled with the bar instead of bare background. */
+.nav::after{
+  content:'';position:absolute;left:0;right:0;top:100%;height:160px;
+  background:var(--nav);pointer-events:none;
+  /* Same backdrop treatment as the bar itself, or the saturate() lift on
+     the bar shows up as a seam where the overhang begins. */
+  -webkit-backdrop-filter:blur(26px) saturate(180%);
+  backdrop-filter:blur(26px) saturate(180%);
+}
 .nav button{display:flex;flex-direction:column;align-items:center;gap:3px;flex:1;
-  transition:transform .13s var(--sp)}
+  transition:transform .13s var(--sp);position:relative;z-index:1}
 .nav button:active{transform:scale(.9)}
 .nav svg{width:21px;height:21px;display:block}
 .nav span{font-size:9.5px;font-weight:600}
