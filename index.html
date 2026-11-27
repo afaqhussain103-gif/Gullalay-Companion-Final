@@ -40,6 +40,15 @@
   --safe-t:env(safe-area-inset-top,0px);
   --safe-b:env(safe-area-inset-bottom,0px);
 
+  /* The app is composed for a phone. On a tablet or desktop it stays a
+     single centred column rather than stretching 800px wide — the gradient
+     behind it still fills the whole window. */
+  --app-w:480px;
+  /* Gutter for position:fixed children, which ignore the column's own
+     max-width. On a phone the 20px wins; on a wide screen the centring
+     term does. */
+  --edge:max(20px, calc(50% - var(--app-w) / 2 + 20px));
+
   --display:'Fraunces',Georgia,'Times New Roman',serif;
   --ui:'Inter Tight',-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
 }
@@ -76,7 +85,8 @@ button{cursor:pointer;-webkit-appearance:none;color:inherit}
 .grain{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:.38;
   mix-blend-mode:overlay}
 
-.screen{position:relative;z-index:2;height:100%;display:flex;flex-direction:column}
+.screen{position:relative;z-index:2;height:100%;display:flex;flex-direction:column;
+  max-width:var(--app-w);margin:0 auto;width:100%}
 .scroll{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;
   overscroll-behavior-y:contain;padding:0 20px}
 .pad-nav{height:calc(96px + var(--safe-b))}
@@ -148,7 +158,7 @@ button{cursor:pointer;-webkit-appearance:none;color:inherit}
 
 /* ── Floating nav ────────────────────────────────────────────── */
 .nav{
-  position:fixed;bottom:calc(var(--safe-b) + 14px);left:20px;right:20px;height:62px;
+  position:fixed;bottom:calc(var(--safe-b) + 14px);left:var(--edge);right:var(--edge);height:62px;
   border-radius:24px;display:flex;align-items:center;justify-content:space-around;
   z-index:40;background:var(--nav);color:var(--nav-ink);
   -webkit-backdrop-filter:blur(26px) saturate(180%);
@@ -167,7 +177,8 @@ button{cursor:pointer;-webkit-appearance:none;color:inherit}
   -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
   animation:fade .26s ease both}
 .sheet{
-  position:fixed;left:0;right:0;bottom:0;z-index:51;max-height:90vh;
+  position:fixed;bottom:0;z-index:51;max-height:90vh;
+  left:max(0px,calc(50% - var(--app-w) / 2));right:max(0px,calc(50% - var(--app-w) / 2));
   background:linear-gradient(170deg,var(--g1),var(--g2));
   border-radius:30px 30px 0 0;border-top:1px solid var(--card-line);
   padding:8px 20px calc(var(--safe-b) + 18px);
@@ -274,6 +285,53 @@ const FLOWS = [
 ];
 const NON_PERIOD = ["none","discharge"];
 const isPeriodFlow = (f) => !!f && NON_PERIOD.indexOf(f) === -1;
+
+/* ═══ Backfilling a missed period ════════════════════════════════
+   She does not always log on the day. When a whole period goes
+   unlogged the app does not just lose a row — predict() reads the
+   gap as a very late period and the home screen says something
+   alarming and wrong. So backfilling has to be easy and has to be
+   safe: it only ever FILLS EMPTY DAYS and never overwrites a day
+   she already recorded.                                          */
+
+/* Every date from `a` to `b` inclusive, in order. */
+function daysBetween(a, b){
+  const out = [];
+  const lo = a <= b ? a : b, hi = a <= b ? b : a;
+  for (let d = new Date(lo); d <= hi; d = addD(d, 1)) out.push(new Date(d));
+  return out;
+}
+
+/* TODO(human): decide the flow pattern for a backfilled period.
+   `i` is the day index (0 = first day), `total` the length of the range.
+   Return one of the FLOWS ids: 'spotting' | 'light' | 'medium' | 'heavy' | 'super'.
+   This value is written into her permanent history and drives both the
+   cycle strip's bar heights and the period bands on the weight chart. */
+function backfillFlow(i, total){
+  return 'medium';
+}
+
+/* Writes a range into pLogs without ever clobbering an existing day.
+   Pure: returns a NEW object plus what it actually changed. */
+function fillRange(pLogs, from, to){
+  const days = daysBetween(from, to);
+  const next = { ...pLogs };
+  const added = [];
+  days.forEach((d, i) => {
+    const k = dk(d);
+    if (isPeriodFlow(next[k] && next[k].flow)) return;   // already hers, leave it
+    next[k] = { ...next[k], flow: backfillFlow(i, days.length) };
+    added.push(k);
+  });
+  return { next, added, skipped: days.length - added.length, total: days.length };
+}
+
+/* Periods known to be missing from her device, filled in once on open.
+   Guarded by gc_backfill_done so it can never run twice, and it skips
+   any day she has already logged herself. */
+const BACKFILLS = [
+  { id:'oct-2026', from:'2026-10-30', to:'2026-11-05' },
+];
 
 const NICKNAMES = ["Gul Jaane","Lalay","Gudai","Zargo","Momal","Gul"];
 const nick = () => NICKNAMES[Math.floor(Math.random()*NICKNAMES.length)];
@@ -423,7 +481,8 @@ function useLS(key, def){
 }
 const BACKUP_KEYS = ["gc_pLogs","gc_mLogs","gc_sLogs","gc_notes","gc_weight","gc_chat",
   "gc_keeper_notes","gc_vault_hash","gc_vault_photos","gc_geminiKey","gc_setup",
-  "gc_theme","gc_appearance","gc_accent","gc_name","gc_reminders","gc_unit"];
+  "gc_theme","gc_appearance","gc_accent","gc_name","gc_reminders","gc_unit",
+  "gc_backfill_done"];
 
 /* One-time safety net: snapshot everything before this version's first
    run, so a bad migration is always recoverable from her own device. */
@@ -865,8 +924,9 @@ function Home({ pred, pLogs, mLogs, weights, unit, today, cycleDay, phase,
     : left == null ? '—' : left === 0 ? '0' : String(Math.abs(left));
   const heroSub = onPeriod ? html`of about<br/>${pred.runLen} days`
     : left == null ? html`log a period<br/>to begin`
-    : left > 0 ? html`days until<br/>your period`
-    : left === 0 ? html`your period<br/>is due today` : html`days<br/>late`;
+    : left > 0 ? html`${left===1?'day':'days'} until<br/>your period`
+    : left === 0 ? html`your period<br/>is due today`
+    : html`${Math.abs(left)===1?'day':'days'}<br/>late`;
 
   return html`
     <div class="scroll">
@@ -974,8 +1034,84 @@ function regularity(c){
   return sd <= 2 ? "High" : sd <= 5 ? "Fair" : "Low";
 }
 
+/* ═══ Log a past period ══════════════════════════════════════
+   Tapping seven days one at a time is the kind of chore that makes
+   someone stop logging altogether. Two native date inputs instead:
+   iOS gives them its own wheel picker, so there is no custom calendar
+   to build and it is accessible for free.                       */
+function RangeSheet({ open, onClose, pLogs, setPLogs, toast }){
+  const [from,setFrom] = useState('');
+  const [to,setTo]     = useState('');
+  const [err,setErr]   = useState('');
+
+  useEffect(()=>{ if(open){ setFrom(''); setTo(''); setErr(''); } },[open]);
+
+  const today = dk(new Date());
+  const f = from && pd(from), t = to && pd(to);
+  const valid = f && t && f <= t;
+  const days  = valid ? daysBetween(f,t).length : 0;
+  /* Preview exactly what will and will not be written, so she is never
+     guessing whether this is about to overwrite something. */
+  const preview = valid ? fillRange(pLogs, f, t) : null;
+
+  const save = () => {
+    if (!from || !to)       return setErr('Pick both dates.');
+    if (f > t)              return setErr('The start date is after the end date.');
+    if (from > today || to > today) return setErr("That's in the future.");
+    if (days > 15)          return setErr(`${days} days is longer than a period — check the dates.`);
+    if (!preview.added.length) return setErr('Those days are already logged.');
+    setPLogs(preview.next);
+    toast(`Added ${preview.added.length} ${preview.added.length===1?'day':'days'}`);
+    onClose();
+  };
+
+  return html`
+    <${Sheet} open=${open} onClose=${onClose}>
+      <div class="serif" style="font-size:26px;letter-spacing:-.5px">Log a past period</div>
+      <div style="font-size:13px;color:var(--ink-2);margin-bottom:22px">
+        For a period you didn't get to log at the time</div>
+
+      <div style="display:flex;gap:10px;margin-bottom:18px">
+        ${[['First day',from,setFrom],['Last day',to,setTo]].map(([lab,val,set])=>html`
+          <label key=${lab} style="flex:1;min-width:0">
+            <div class="kicker" style="color:var(--ink-3);margin-bottom:7px">${lab}</div>
+            <input type="date" value=${val} max=${today}
+              onInput=${e=>{ set(e.target.value); setErr(''); }}
+              style="width:100%;background:var(--fill);border-radius:14px;
+                     padding:13px 12px;font-size:15px;min-height:48px"/>
+          </label>`)}
+      </div>
+
+      ${valid && !err && html`
+        <div class="card" style="margin-bottom:16px;padding:15px 17px">
+          <div style="font-size:15px;font-weight:600;margin-bottom:3px">
+            ${days} ${days===1?'day':'days'}</div>
+          <div style="font-size:13px;color:var(--ink-2);line-height:1.5">
+            ${f.getDate()} ${MONTH_SHORT[f.getMonth()]} – ${t.getDate()} ${MONTH_SHORT[t.getMonth()]}
+            ${preview.skipped > 0
+              ? html`<br/><span style="color:var(--ink-3)">
+                  ${preview.skipped} already logged — those stay as they are.</span>`
+              : ''}
+          </div>
+        </div>`}
+
+      ${err && html`
+        <div style="font-size:13.5px;color:var(--accent);font-weight:500;
+             margin-bottom:16px;line-height:1.5">${err}</div>`}
+
+      <button class="pill pill-solid" style="width:100%" onClick=${save}>
+        ${valid && preview.added.length ? `Add ${preview.added.length} ${preview.added.length===1?'day':'days'}` : 'Add'}
+      </button>
+      <div style="font-size:12px;color:var(--ink-3);margin-top:12px;line-height:1.5;
+           text-align:center">
+        Days you've already logged are never changed. You can edit any single day
+        from the calendar.
+      </div>
+    <//>`;
+}
+
 /* ═══ CYCLE ═══════════════════════════════════════════════════ */
-function Cycle({ pLogs, mLogs, weights, pred, sel, setSel, onOpen, unit }){
+function Cycle({ pLogs, mLogs, weights, pred, sel, setSel, onOpen, onRange, unit }){
   const [m,setM] = useState(new Date().getMonth());
   const [y,setY] = useState(new Date().getFullYear());
   const today = new Date();
@@ -1034,6 +1170,13 @@ function Cycle({ pLogs, mLogs, weights, pred, sel, setSel, onOpen, unit }){
               </button>`;
           })}
         </div>
+
+        <button class="pill" style="width:100%;margin-top:14px;gap:9px"
+          onClick=${onRange}>
+          <span style="width:17px;height:17px;display:block;color:var(--accent)">
+            <${Icon} n="plus" w=${2.4}/></span>
+          Log a past period
+        </button>
       </div>
 
       ${Object.keys(weights).length>=2 && html`
@@ -1170,7 +1313,7 @@ function Chat({ msgs, setMsgs, apiKey, pred, cycleDay, mLogs, toast }){
         <div ref=${end}></div>
         <div style="height:calc(150px + var(--safe-b))"></div>
       </div>
-      <div style="position:fixed;left:20px;right:20px;bottom:calc(var(--safe-b) + 88px);
+      <div style="position:fixed;left:var(--edge);right:var(--edge);bottom:calc(var(--safe-b) + 88px);
            display:flex;gap:9px;z-index:30">
         <input value=${input} placeholder="Message Wyar"
           onInput=${e=>setInput(e.target.value)} onKeyDown=${e=>e.key==='Enter'&&send()}
@@ -1237,7 +1380,7 @@ function Notes({ toast }){
 
       <button class="pill pill-solid" aria-label="New note"
         onClick=${()=>setEdit({title:'',body:'',color:'default'})}
-        style="position:fixed;right:22px;bottom:calc(var(--safe-b) + 90px);width:54px;
+        style="position:fixed;right:max(22px,calc(50% - var(--app-w) / 2 + 22px));bottom:calc(var(--safe-b) + 90px);width:54px;
                height:54px;border-radius:50%;padding:15px;z-index:35;
                box-shadow:0 8px 24px rgba(0,0,0,.25)"><${Icon} n="plus" w=${2.4}/></button>
 
@@ -1342,7 +1485,7 @@ function Vault({ toast }){
       <div class="pad-nav"></div>
       <input ref=${file} type="file" accept="image/*" onChange=${add} style="display:none"/>
       <button class="pill pill-solid" aria-label="Add photo" onClick=${()=>file.current.click()}
-        style="position:fixed;right:22px;bottom:calc(var(--safe-b) + 90px);width:54px;height:54px;
+        style="position:fixed;right:max(22px,calc(50% - var(--app-w) / 2 + 22px));bottom:calc(var(--safe-b) + 90px);width:54px;height:54px;
                border-radius:50%;padding:15px;z-index:35;box-shadow:0 8px 24px rgba(0,0,0,.25)">
         <${Icon} n="plus" w=${2.4}/></button>
       ${view && html`
@@ -1511,18 +1654,49 @@ function App(){
   const [sel,setSel] = useState(new Date());
   const [sheet,setSheet] = useState(false);
   const [wSheet,setWSheet] = useState(false);
+  const [rSheet,setRSheet] = useState(false);
   const [toastNode,toast] = useToast();
   const [night,setNight] = useState(isNight());
   const [tick,setTick] = useState(0);
   const noteSeed = useMemo(()=>Math.floor(Math.random()*997),[]);
   const datedNote = useMemo(()=>activeDatedNote(new Date()),[tick]);
 
-  const today = new Date();
+  /* Floored to local midnight on purpose. Predicted dates come from pd(),
+     which builds midnight dates, so a `today` carrying wall-clock time
+     leaves a part-day remainder in dBetween() — enough to round "1 day
+     until" down to "due today", and to make the countdown drift at noon
+     without her touching anything. Days here are calendar days. */
+  const today = useMemo(()=>{ const n = new Date();
+    return new Date(n.getFullYear(), n.getMonth(), n.getDate()); },[tick]);
   const pred = useMemo(()=>predict(pLogs),[pLogs]);
   const cycleDay = pred.last ? dBetween(pred.last, today)+1 : 0;
   const onPeriod = isPeriodFlow((pLogs[dk(today)]||{}).flow);
   const phase = phaseOf(pred, cycleDay, onPeriod);
   const isDark = appearance==='dark' || (appearance==='auto' && night);
+
+  /* Fill in periods we know she never got to log. Runs at most once per
+     device, never overwrites a day she recorded herself, and says what it
+     did rather than changing her history silently. */
+  useEffect(()=>{
+    let done;
+    try { done = JSON.parse(localStorage.getItem('gc_backfill_done') || '[]'); }
+    catch { done = []; }
+    const pending = BACKFILLS.filter(b => done.indexOf(b.id) === -1);
+    if (!pending.length) return;
+    setPLogs(prev => {
+      let next = prev, added = 0;
+      pending.forEach(b => {
+        const r = fillRange(next, pd(b.from), pd(b.to));
+        next = r.next; added += r.added.length;
+      });
+      if (added) setTimeout(()=>toast(`Added ${added} missed days to your history`), 900);
+      return next;
+    });
+    try {
+      localStorage.setItem('gc_backfill_done',
+        JSON.stringify(done.concat(pending.map(b=>b.id))));
+    } catch {}
+  },[]);
 
   /* One clock for the whole app: flips Auto light/dark, and expires a dated
      note at its exact minute without needing a reload. setNight alone is not
@@ -1562,7 +1736,8 @@ function App(){
         onOpenDay=${()=>openDay()} onPickDay=${openDay}
         onWeight=${()=>{ setSel(new Date()); setWSheet(true); }}/>`}
       ${tab==='cycle' && html`<${Cycle} pLogs=${pLogs} mLogs=${mLogs} weights=${weights}
-        pred=${pred} sel=${sel} setSel=${setSel} onOpen=${()=>setSheet(true)} unit=${unit}/>`}
+        pred=${pred} sel=${sel} setSel=${setSel} onOpen=${()=>setSheet(true)}
+        onRange=${()=>setRSheet(true)} unit=${unit}/>`}
       ${tab==='chat' && html`<${Chat} msgs=${msgs} setMsgs=${setMsgs} apiKey=${apiKey}
         pred=${pred} cycleDay=${cycleDay} mLogs=${mLogs} toast=${toast}/>`}
       ${tab==='notes' && html`<${Notes} toast=${toast}/>`}
@@ -1576,6 +1751,8 @@ function App(){
         sLogs=${sLogs} setSLogs=${setSLogs} dayNotes=${dayNotes} setDayNotes=${setDayNotes}
         weights=${weights} unit=${unit} onWeight=${()=>{ setSheet(false); setWSheet(true); }}
         toast=${toast}/>
+      <${RangeSheet} open=${rSheet} onClose=${()=>setRSheet(false)}
+        pLogs=${pLogs} setPLogs=${setPLogs} toast=${toast}/>
       <${WeightSheet} open=${wSheet} onClose=${()=>setWSheet(false)} date=${sel}
         weights=${weights} setWeights=${setWeights} unit=${unit} toast=${toast}/>
 
