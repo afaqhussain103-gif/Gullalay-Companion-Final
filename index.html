@@ -526,7 +526,31 @@ function predict(logs){
   const runLen = Math.max(3, Math.round(runs.reduce((a,b)=>a+b,0)/runs.length));
   const last=pd(starts[starts.length-1]);
   const next=addD(last,avg), ov=addD(next,-14);
-  return { next, fertile:{start:addD(ov,-5),end:addD(ov,1)}, ovDay:ov, avg, cycles, last, runLen };
+
+  /* How much her cycles actually vary. A single predicted date is false
+     precision — real cycles move by days — and the cost of that precision
+     is that the app calls her "late" when she is well inside her own
+     normal range. So carry a window, sized from her own history.
+     Clamped to 1..3 days: 0 would be the false precision again, and
+     beyond 3 the window is so wide it stops meaning anything. */
+  let spread = 2;
+  if (cycles.length >= 2){
+    const m  = cycles.reduce((a,b)=>a+b,0)/cycles.length;
+    const sd = Math.sqrt(cycles.reduce((s,c)=>s+(c-m)*(c-m),0)/cycles.length);
+    spread = Math.min(3, Math.max(1, Math.round(sd)));
+  }
+  const window = { start: addD(next,-spread), end: addD(next,spread) };
+
+  return { next, window, spread, fertile:{start:addD(ov,-5),end:addD(ov,1)},
+           ovDay:ov, avg, cycles, last, runLen };
+}
+
+/* "26–29 Nov", or "29 Nov – 2 Dec" when the window crosses a month. */
+function fmtRange(a, b){
+  const sameMonth = a.getMonth()===b.getMonth() && a.getFullYear()===b.getFullYear();
+  return sameMonth
+    ? `${a.getDate()}–${b.getDate()} ${MONTH_SHORT[b.getMonth()]}`
+    : `${a.getDate()} ${MONTH_SHORT[a.getMonth()]} – ${b.getDate()} ${MONTH_SHORT[b.getMonth()]}`;
 }
 
 /* ═══ Avatar — stylised, not a likeness ═══════════════════════
@@ -920,13 +944,25 @@ function Home({ pred, pLogs, mLogs, weights, unit, today, cycleDay, phase,
     bleedDay = i + 1;
   }
 
+  /* Measured against the WINDOW, not a single date. She is only "late"
+     once she is past the end of her own normal range — being a day
+     either side of a prediction is not late, and saying so is alarming. */
+  const toStart = pred.window ? dBetween(today, pred.window.start) : null;
+  const toEnd   = pred.window ? dBetween(today, pred.window.end)   : null;
+  const inWindow = toStart !== null && toStart <= 0 && toEnd >= 0;
+
   const hero = onPeriod ? String(bleedDay).padStart(2,'0')
-    : left == null ? '—' : left === 0 ? '0' : String(Math.abs(left));
+    : toStart == null ? '—'
+    : toStart > 0 ? String(toStart)
+    : inWindow ? 'now'
+    : String(Math.abs(toEnd));
   const heroSub = onPeriod ? html`of about<br/>${pred.runLen} days`
-    : left == null ? html`log a period<br/>to begin`
-    : left > 0 ? html`${left===1?'day':'days'} until<br/>your period`
-    : left === 0 ? html`your period<br/>is due today`
-    : html`${Math.abs(left)===1?'day':'days'}<br/>late`;
+    : toStart == null ? html`log a period<br/>to begin`
+    : toStart > 0 ? html`${toStart===1?'day':'days'} until<br/>your period`
+    : inWindow ? html`your period is<br/>expected around now`
+    : html`${Math.abs(toEnd)===1?'day':'days'} past<br/>your usual range`;
+  /* A word cannot carry the 132px numeral size without overflowing 390px. */
+  const heroIsWord = !/^\d+$/.test(hero);
 
   return html`
     <div class="scroll">
@@ -953,7 +989,7 @@ function Home({ pred, pLogs, mLogs, weights, unit, today, cycleDay, phase,
         <div class="kicker" style="color:var(--accent)">
           ${onPeriod ? 'Period' : `${PHASES[phase].label}${cycleDay?` · day ${cycleDay}`:''}`}</div>
         <div style="display:flex;align-items:flex-end;gap:13px;margin-top:5px">
-          <div class="hero-n">${hero}</div>
+          <div class="hero-n" style=${heroIsWord?'font-size:72px;letter-spacing:-3px':''}>${hero}</div>
           <div style="padding-bottom:18px;font-size:15px;line-height:1.26;
                color:var(--ink-2);font-weight:450">${heroSub}</div>
         </div>
@@ -962,11 +998,11 @@ function Home({ pred, pLogs, mLogs, weights, unit, today, cycleDay, phase,
               Flow <strong style="color:var(--ink);font-weight:600">
               ${FLOWS.find(f=>f.id===flow).label}</strong>
               ${pred.avg?` · ${pred.avg}-day cycle`:''}</div>`
-          : pred.next && html`
+          : pred.window && html`
             <div style="font-size:13.5px;color:var(--ink-2);margin-top:9px">
               Expected <strong style="color:var(--ink);font-weight:600">
-              ${pred.next.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'})}</strong>
-              ${pred.avg?` · ${pred.avg}-day cycle`:''}</div>`}
+              ${fmtRange(pred.window.start, pred.window.end)}</strong>
+              ${pred.avg?` · usually ${pred.avg} days`:''}</div>`}
       </div>
 
       ${pred.last && html`
@@ -1126,7 +1162,9 @@ function Cycle({ pLogs, mLogs, weights, pred, sel, setSel, onOpen, onRange, unit
     if (isPeriodFlow(pLogs[k]&&pLogs[k].flow)) return 'period';
     if (pred.ovDay && sameD(d,pred.ovDay)) return 'ovul';
     if (pred.fertile && d>=pred.fertile.start && d<=pred.fertile.end) return 'fertile';
-    if (pred.next) for(let i=0;i<pred.runLen;i++) if(sameD(d,addD(pred.next,i))) return 'predicted';
+    /* Outline the whole expected window, so the calendar agrees with the
+       range on Today rather than showing a second, narrower prediction. */
+    if (pred.window && d >= pred.window.start && d <= pred.window.end) return 'predicted';
     return null;
   },[pLogs,pred]);
   const shift = n => { let nm=m+n, ny=y; if(nm<0){nm=11;ny--;} if(nm>11){nm=0;ny++;} setM(nm); setY(ny); };
