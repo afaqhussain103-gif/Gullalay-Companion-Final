@@ -1029,6 +1029,42 @@ function moo(){
   }catch{}
 }
 
+/* Second beat of the one-time hello: Afaq's joke, shown when she
+   dismisses the cow. Outline art, deliberately cartoonish. */
+const BoobOutline = ({ size=150 }) => html`
+  <svg width=${size} height=${size} viewBox="0 0 120 100" aria-hidden="true"
+       fill="none" stroke="currentColor" stroke-width="3.6"
+       stroke-linecap="round" stroke-linejoin="round" style="display:block">
+    ${/* chest line across the top, left open so it is a silhouette
+         rather than a closed blob */''}
+    <path d="M16 30q44-13 88 0"/>
+    ${/* each side falls from the chest line into a full curve and
+         rises to the centre; the dip between them is what makes it
+         read correctly instead of as one shape */''}
+    <path d="M16 30q-6 34 20 40 20 4 24-20"/>
+    <path d="M104 30q6 34-20 40-20 4-24-20"/>
+    <circle cx="35" cy="56" r="3.6"/>
+    <circle cx="85" cy="56" r="3.6"/>
+  </svg>`;
+
+function BoobJoke({ open, onClose }){
+  if (!open) return null;
+  return html`
+    <div class="scrim" style="z-index:70;display:flex;align-items:center;
+         justify-content:center;padding:24px" onClick=${onClose}>
+      <div class="card cow-pop" onClick=${e=>e.stopPropagation()}
+           style="max-width:330px;width:100%;text-align:center;padding:26px 22px 22px">
+        <div style="display:flex;justify-content:center;color:var(--ink)">
+          <${BoobOutline} size=${150}/>
+        </div>
+        <div class="serif" style="font-size:25px;line-height:1.3;margin-top:12px">
+          grow some boobs</div>
+        <button class="pill pill-solid" style="width:100%;margin-top:18px"
+          onClick=${onClose}>Close</button>
+      </div>
+    </div>`;
+}
+
 function CowHello({ open, onClose }){
   const [mooing,setMooing] = useState(false);
   if (!open) return null;
@@ -1832,14 +1868,17 @@ function App(){
   const [sheet,setSheet] = useState(false);
   const [wSheet,setWSheet] = useState(false);
   const [rSheet,setRSheet] = useState(false);
-  /* One-time hello. Gated on a flag so it greets her once and then
-     never interrupts the app again. */
-  const [cow,setCow] = useState(()=>{
-    try { return localStorage.getItem('gc_cow_seen') !== '1'; } catch { return false; }
+  /* One-time hello, in two beats: the cow, then Afaq's joke when she
+     closes it. Only marked seen once BOTH are dismissed, so quitting
+     mid-way does not skip the second half. Never shown again after. */
+  const [hello,setHello] = useState(()=>{
+    try { return localStorage.getItem('gc_cow_seen') === '1' ? 0 : 1; } catch { return 0; }
   });
-  const closeCow = useCallback(()=>{
-    setCow(false);
-    try { localStorage.setItem('gc_cow_seen','1'); } catch {}
+  const nextHello = useCallback(()=>{
+    setHello(s => {
+      if (s >= 2){ try { localStorage.setItem('gc_cow_seen','1'); } catch {} return 0; }
+      return s + 1;
+    });
   },[]);
   const [toastNode,toast] = useToast();
   const [night,setNight] = useState(isNight());
@@ -1942,7 +1981,8 @@ function App(){
       <${WeightSheet} open=${wSheet} onClose=${()=>setWSheet(false)} date=${sel}
         weights=${weights} setWeights=${setWeights} unit=${unit} toast=${toast}/>
 
-      <${CowHello} open=${cow} onClose=${closeCow}/>
+      <${CowHello} open=${hello===1} onClose=${nextHello}/>
+      <${BoobJoke} open=${hello===2} onClose=${nextHello}/>
 
       ${toastNode}
 
